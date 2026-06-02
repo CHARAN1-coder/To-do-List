@@ -1,0 +1,1174 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TaskCraft - Material 3 To-Do App</title>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- React, ReactDOM and Babel CDN for in-browser JSX compiling -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        /* Modern Scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #3f3f46;
+        }
+    </style>
+</head>
+<body class="h-full bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 antialiased selection:bg-purple-200 dark:selection:bg-purple-900">
+    <div id="root" class="h-full"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+
+        // Default custom folders
+        const INITIAL_LISTS = [
+            { id: 'work', name: 'Work', icon: 'fa-folder', color: 'blue' },
+            { id: 'personal', name: 'Personal', icon: 'fa-folder', color: 'purple' },
+            { id: 'shopping', name: 'Shopping & Groceries', icon: 'fa-folder', color: 'rose' }
+        ];
+
+        // Seed initial tasks
+        const INITIAL_TASKS = [
+            {
+                id: 'task-1',
+                title: 'Design high-fidelity wireframes for TaskCraft',
+                completed: false,
+                important: true,
+                myDay: true,
+                dueDate: new Date().toISOString().split('T')[0],
+                reminderTime: '14:00',
+                notes: 'Make sure to integrate the latest Material 3 Design guidelines. Focus on rounded corners and container structures.',
+                listId: 'work',
+                steps: [
+                    { id: 'step-1', title: 'Review M3 design tokens', completed: true },
+                    { id: 'step-2', title: 'Create color palette mockups', completed: false },
+                    { id: 'step-3', title: 'Plan navigation drawer animations', completed: false }
+                ],
+                createdAt: new Date(Date.now() - 3600000 * 2).toISOString()
+            },
+            {
+                id: 'task-2',
+                title: 'Pick up organic ingredients for dinner',
+                completed: false,
+                important: false,
+                myDay: true,
+                dueDate: new Date().toISOString().split('T')[0],
+                reminderTime: '18:00',
+                notes: 'Need spinach, avocado, cherry tomatoes, and fresh sourdough bread from the baker.',
+                listId: 'shopping',
+                steps: [],
+                createdAt: new Date().toISOString()
+            },
+            {
+                id: 'task-3',
+                title: 'Complete chapter 4 of Refactoring UI',
+                completed: true,
+                important: false,
+                myDay: false,
+                dueDate: new Date(Date.now() - 86400000).toISOString().split('T')[0],
+                reminderTime: '',
+                notes: 'Review details on micro-interactions and high contrast text ratios.',
+                listId: 'personal',
+                steps: [],
+                createdAt: new Date(Date.now() - 86400000 * 2).toISOString()
+            }
+        ];
+
+        function App() {
+            const [tasks, setTasks] = useState(() => {
+                const saved = localStorage.getItem('taskcraft_tasks');
+                return saved ? JSON.parse(saved) : INITIAL_TASKS;
+            });
+
+            const [customLists, setCustomLists] = useState(() => {
+                const saved = localStorage.getItem('taskcraft_lists');
+                return saved ? JSON.parse(saved) : INITIAL_LISTS;
+            });
+
+            const [darkMode, setDarkMode] = useState(() => {
+                const saved = localStorage.getItem('taskcraft_dark');
+                return saved ? saved === 'true' : false;
+            });
+
+            const [accentColor, setAccentColor] = useState(() => {
+                const saved = localStorage.getItem('taskcraft_accent');
+                return saved || 'purple'; // 'purple', 'teal', 'blue', 'rose'
+            });
+
+            // UI Layout Navigation States
+            const [selectedListId, setSelectedListId] = useState('my-day'); 
+            const [selectedTaskId, setSelectedTaskId] = useState(null);
+            const [searchQuery, setSearchQuery] = useState('');
+            const [sortBy, setSortBy] = useState('createdAt'); 
+            const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+            const [showStats, setShowStats] = useState(false);
+
+            // Task Creation States
+            const [newTaskTitle, setNewTaskTitle] = useState('');
+            const [newTaskMyDay, setNewTaskMyDay] = useState(false);
+            const [newTaskDueDate, setNewTaskDueDate] = useState('');
+            const [newTaskImportant, setNewTaskImportant] = useState(false);
+
+            // Custom Folder Creation States
+            const [showListCreator, setShowListCreator] = useState(false);
+            const [newListTitle, setNewListTitle] = useState('');
+            const [newListColor, setNewListColor] = useState('purple');
+
+            // Detail Panel Step State
+            const [newStepTitle, setNewStepTitle] = useState('');
+
+            // Synchronization Effects
+            useEffect(() => {
+                localStorage.setItem('taskcraft_tasks', JSON.stringify(tasks));
+            }, [tasks]);
+
+            useEffect(() => {
+                localStorage.setItem('taskcraft_lists', JSON.stringify(customLists));
+            }, [customLists]);
+
+            useEffect(() => {
+                localStorage.setItem('taskcraft_dark', darkMode);
+                if (darkMode) {
+                    document.documentElement.classList.add('dark');
+                } else {
+                    document.documentElement.classList.remove('dark');
+                }
+            }, [darkMode]);
+
+            useEffect(() => {
+                localStorage.setItem('taskcraft_accent', accentColor);
+            }, [accentColor]);
+
+            const selectedTask = useMemo(() => {
+                return tasks.find(t => t.id === selectedTaskId) || null;
+            }, [tasks, selectedTaskId]);
+
+            // Material 3 Dynamic Design Color Palettes
+            const themeClasses = {
+                purple: {
+                    primary: 'bg-purple-600 hover:bg-purple-700 dark:bg-purple-500 dark:hover:bg-purple-600',
+                    text: 'text-purple-600 dark:text-purple-400',
+                    border: 'border-purple-500/20 focus-within:border-purple-500',
+                    bgLight: 'bg-purple-50 dark:bg-purple-950/20',
+                    badge: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
+                    sidebarActive: 'bg-purple-100 text-purple-950 dark:bg-purple-950/40 dark:text-purple-100',
+                },
+                teal: {
+                    primary: 'bg-teal-600 hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-600',
+                    text: 'text-teal-600 dark:text-teal-400',
+                    border: 'border-teal-500/20 focus-within:border-teal-500',
+                    bgLight: 'bg-teal-50 dark:bg-teal-950/20',
+                    badge: 'bg-teal-100 text-teal-800 dark:bg-teal-900/30 dark:text-teal-300',
+                    sidebarActive: 'bg-teal-100 text-teal-950 dark:bg-teal-950/40 dark:text-teal-100',
+                },
+                blue: {
+                    primary: 'bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600',
+                    text: 'text-blue-600 dark:text-blue-400',
+                    border: 'border-blue-500/20 focus-within:border-blue-500',
+                    bgLight: 'bg-blue-50 dark:bg-blue-950/20',
+                    badge: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
+                    sidebarActive: 'bg-blue-100 text-blue-950 dark:bg-blue-950/40 dark:text-blue-100',
+                },
+                rose: {
+                    primary: 'bg-rose-600 hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-600',
+                    text: 'text-rose-600 dark:text-rose-400',
+                    border: 'border-rose-500/20 focus-within:border-rose-500',
+                    bgLight: 'bg-rose-50 dark:bg-rose-950/20',
+                    badge: 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300',
+                    sidebarActive: 'bg-rose-100 text-rose-950 dark:bg-rose-950/40 dark:text-rose-100',
+                }
+            };
+
+            const currentTheme = themeClasses[accentColor];
+
+            const filteredTasks = useMemo(() => {
+                return tasks.filter(task => {
+                    if (searchQuery.trim() !== '') {
+                        const query = searchQuery.toLowerCase();
+                        const matchesTitle = task.title.toLowerCase().includes(query);
+                        const matchesNote = task.notes ? task.notes.toLowerCase().includes(query) : false;
+                        if (!matchesTitle && !matchesNote) return false;
+                    }
+                    if (selectedListId === 'my-day') return task.myDay;
+                    if (selectedListId === 'important') return task.important;
+                    if (selectedListId === 'planned') return !!task.dueDate;
+                    if (selectedListId === 'all') return true;
+                    return task.listId === selectedListId;
+                }).sort((a, b) => {
+                    if (sortBy === 'createdAt') return new Date(b.createdAt) - new Date(a.createdAt);
+                    if (sortBy === 'dueDate') {
+                        if (!a.dueDate) return 1;
+                        if (!b.dueDate) return -1;
+                        return new Date(a.dueDate) - new Date(b.dueDate);
+                    }
+                    if (sortBy === 'alphabetical') return a.title.localeCompare(b.title);
+                    if (sortBy === 'importance') return (b.important ? 1 : 0) - (a.important ? 1 : 0);
+                    return 0;
+                });
+            }, [tasks, selectedListId, searchQuery, sortBy]);
+
+            const activeTasks = useMemo(() => filteredTasks.filter(t => !t.completed), [filteredTasks]);
+            const completedTasks = useMemo(() => filteredTasks.filter(t => t.completed), [filteredTasks]);
+
+            const listCounts = useMemo(() => {
+                const counts = {
+                    'my-day': tasks.filter(t => t.myDay && !t.completed).length,
+                    'important': tasks.filter(t => t.important && !t.completed).length,
+                    'planned': tasks.filter(t => t.dueDate && !t.completed).length,
+                    'all': tasks.filter(t => !t.completed).length,
+                };
+                customLists.forEach(list => {
+                    counts[list.id] = tasks.filter(t => t.listId === list.id && !t.completed).length;
+                });
+                return counts;
+            }, [tasks, customLists]);
+
+            // Task Handlers
+            const handleAddTask = (e) => {
+                if (e) e.preventDefault();
+                if (!newTaskTitle.trim()) return;
+
+                const newTask = {
+                    id: `task-${Date.now()}`,
+                    title: newTaskTitle.trim(),
+                    completed: false,
+                    important: newTaskImportant || selectedListId === 'important',
+                    myDay: newTaskMyDay || selectedListId === 'my-day',
+                    dueDate: newTaskDueDate || (selectedListId === 'planned' ? new Date().toISOString().split('T')[0] : ''),
+                    reminderTime: '',
+                    notes: '',
+                    listId: ['my-day', 'important', 'planned', 'all'].includes(selectedListId) ? 'personal' : selectedListId,
+                    steps: [],
+                    createdAt: new Date().toISOString()
+                };
+
+                setTasks(prev => [newTask, ...prev]);
+                setNewTaskTitle('');
+                setNewTaskMyDay(false);
+                setNewTaskDueDate('');
+                setNewTaskImportant(false);
+            };
+
+            const handleToggleTask = (taskId) => {
+                setTasks(prev => prev.map(task => 
+                    task.id === taskId ? { ...task, completed: !task.completed } : task
+                ));
+            };
+
+            const handleToggleImportant = (taskId, e) => {
+                if (e) e.stopPropagation();
+                setTasks(prev => prev.map(task => 
+                    task.id === taskId ? { ...task, important: !task.important } : task
+                ));
+            };
+
+            const handleToggleMyDay = (taskId) => {
+                setTasks(prev => prev.map(task => 
+                    task.id === taskId ? { ...task, myDay: !task.myDay } : task
+                ));
+            };
+
+            const handleDeleteTask = (taskId) => {
+                setTasks(prev => prev.filter(task => task.id !== taskId));
+                if (selectedTaskId === taskId) {
+                    setSelectedTaskId(null);
+                }
+            };
+
+            const updateTaskField = (taskId, field, value) => {
+                setTasks(prev => prev.map(task => 
+                    task.id === taskId ? { ...task, [field]: value } : task
+                ));
+            };
+
+            // Step/Subtask Handlers
+            const handleAddStep = (e) => {
+                e.preventDefault();
+                if (!newStepTitle.trim() || !selectedTaskId) return;
+
+                const newStep = {
+                    id: `step-${Date.now()}`,
+                    title: newStepTitle.trim(),
+                    completed: false
+                };
+
+                setTasks(prev => prev.map(task => {
+                    if (task.id === selectedTaskId) {
+                        return {
+                            ...task,
+                            steps: [...(task.steps || []), newStep]
+                        };
+                    }
+                    return task;
+                }));
+                setNewStepTitle('');
+            };
+
+            const handleToggleStep = (stepId) => {
+                setTasks(prev => prev.map(task => {
+                    if (task.id === selectedTaskId) {
+                        return {
+                            ...task,
+                            steps: task.steps.map(step => 
+                                step.id === stepId ? { ...step, completed: !step.completed } : step
+                            )
+                        };
+                    }
+                    return task;
+                }));
+            };
+
+            const handleDeleteStep = (stepId) => {
+                setTasks(prev => prev.map(task => {
+                    if (task.id === selectedTaskId) {
+                        return {
+                            ...task,
+                            steps: task.steps.filter(step => step.id !== stepId)
+                        };
+                    }
+                    return task;
+                }));
+            };
+
+            // Custom Folders Handlers
+            const handleCreateList = (e) => {
+                e.preventDefault();
+                if (!newListTitle.trim()) return;
+
+                const newList = {
+                    id: `list-${Date.now()}`,
+                    name: newListTitle.trim(),
+                    icon: 'fa-folder',
+                    color: newListColor
+                };
+
+                setCustomLists(prev => [...prev, newList]);
+                setNewListTitle('');
+                setSelectedListId(newList.id);
+                setShowListCreator(false);
+            };
+
+            const handleDeleteList = (listId, e) => {
+                if (e) e.stopPropagation();
+                setCustomLists(prev => prev.filter(l => l.id !== listId));
+                setTasks(prev => prev.map(task => 
+                    task.listId === listId ? { ...task, listId: 'personal' } : task
+                ));
+                if (selectedListId === listId) {
+                    setSelectedListId('my-day');
+                }
+            };
+
+            // Analytics Metrics
+            const stats = useMemo(() => {
+                const total = tasks.length;
+                const completed = tasks.filter(t => t.completed).length;
+                const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+                const streak = completed > 0 ? Math.floor(completed / 2) + 2 : 0;
+
+                return {
+                    total,
+                    completed,
+                    active: total - completed,
+                    completionRate,
+                    streak
+                };
+            }, [tasks]);
+
+            const currentListTitle = useMemo(() => {
+                if (selectedListId === 'my-day') return 'My Day';
+                if (selectedListId === 'important') return 'Important';
+                if (selectedListId === 'planned') return 'Planned';
+                if (selectedListId === 'all') return 'All Tasks';
+                const custom = customLists.find(l => l.id === selectedListId);
+                return custom ? custom.name : 'Tasks';
+            }, [selectedListId, customLists]);
+
+            return (
+                <div class="h-full flex flex-col overflow-hidden">
+                    {/* TOP HEADER BAR */}
+                    <header class="sticky top-0 z-40 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md border-b border-slate-200/60 dark:border-zinc-800 px-4 py-3 flex items-center justify-between shrink-0">
+                        <div class="flex items-center space-x-3">
+                            <button 
+                                onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+                                class="p-2 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-full transition-colors focus:outline-none"
+                                title="Toggle Sidebar"
+                            >
+                                <i class="fa-solid fa-bars text-lg"></i>
+                            </button>
+                            
+                            <div class="flex items-center space-x-2">
+                                <div class={`p-2 rounded-xl ${currentTheme.bgLight} ${currentTheme.text}`}>
+                                    <i class="fa-solid fa-wand-magic-sparkles text-lg animate-pulse"></i>
+                                </div>
+                                <span class="font-bold text-lg tracking-wide bg-gradient-to-r from-slate-900 to-slate-700 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent">
+                                    TaskCraft <span class="text-xs font-normal px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 ml-1">M3</span>
+                                </span>
+                            </div>
+                        </div>
+
+                        {/* Theme, Mode, Metrics and Quick Actions */}
+                        <div class="flex items-center space-x-2 md:space-x-4">
+                            <div class="relative hidden md:block">
+                                <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-slate-400">
+                                    <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                                </span>
+                                <input 
+                                    type="text" 
+                                    placeholder="Search tasks..." 
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    class="pl-9 pr-4 py-1.5 w-60 bg-slate-100 dark:bg-zinc-800 rounded-full text-sm border-0 focus:ring-2 focus:ring-slate-300 dark:focus:ring-zinc-700 transition-all outline-none"
+                                />
+                                {searchQuery && (
+                                    <button onClick={() => setSearchQuery('')} class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600">
+                                        <i class="fa-solid fa-xmark text-xs"></i>
+                                    </button>
+                                )}
+                            </div>
+
+                            {/* Color Theme Selector */}
+                            <div class="flex items-center space-x-1.5 bg-slate-100 dark:bg-zinc-800 p-1 rounded-full">
+                                {['purple', 'teal', 'blue', 'rose'].map((color) => (
+                                    <button
+                                        key={color}
+                                        onClick={() => setAccentColor(color)}
+                                        class={`w-5 h-5 rounded-full transition-transform transform hover:scale-110 ${
+                                            color === 'purple' ? 'bg-purple-500' :
+                                            color === 'teal' ? 'bg-teal-500' :
+                                            color === 'blue' ? 'bg-blue-500' : 'bg-rose-500'
+                                        } ${accentColor === color ? 'ring-2 ring-offset-2 ring-slate-400 dark:ring-offset-zinc-950 scale-105' : ''}`}
+                                        title={`Theme: ${color}`}
+                                    />
+                                ))}
+                            </div>
+
+                            {/* Dark Mode and Analytics Dashboard Toggle */}
+                            <button 
+                                onClick={() => setDarkMode(!darkMode)}
+                                class="p-2 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-full text-slate-600 dark:text-zinc-300 transition-colors focus:outline-none"
+                            >
+                                {darkMode ? <i class="fa-solid fa-sun text-lg"></i> : <i class="fa-solid fa-moon text-lg"></i>}
+                            </button>
+
+                            <button 
+                                onClick={() => setShowStats(!showStats)}
+                                class={`p-2 rounded-full transition-colors focus:outline-none ${showStats ? currentTheme.bgLight + ' ' + currentTheme.text : 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300'}`}
+                                title="Stats Dashboard"
+                            >
+                                <i class="fa-solid fa-chart-simple text-lg"></i>
+                            </button>
+                        </div>
+                    </header>
+
+                    {/* SEARCH INTERFACE ON MOBILE VIEWPORTS */}
+                    <div class="p-3 bg-slate-100/50 dark:bg-zinc-900/50 border-b border-slate-200/50 dark:border-zinc-800 md:hidden block shrink-0">
+                        <div class="relative">
+                            <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-slate-400">
+                                <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                            </span>
+                            <input 
+                                type="text" 
+                                placeholder="Search tasks..." 
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                class="pl-9 pr-4 py-2 w-full bg-slate-200/60 dark:bg-zinc-800 rounded-xl text-sm border-0 focus:ring-2 focus:ring-slate-300 dark:focus:ring-zinc-700 transition-all outline-none"
+                            />
+                        </div>
+                    </div>
+
+                    {/* CENTRAL INTERACTIVE SECTION CONTAINER */}
+                    <div class="flex-1 flex overflow-hidden relative">
+                        
+                        {/* LEFT DRAWER NAVIGATION BAR */}
+                        <aside class={`${
+                            isSidebarOpen ? 'w-80 translate-x-0' : 'w-0 -translate-x-full'
+                        } shrink-0 border-r border-slate-200/60 dark:border-zinc-800/80 bg-white/50 dark:bg-zinc-950/20 backdrop-blur-sm transition-all duration-300 ease-in-out overflow-y-auto flex flex-col z-30 absolute md:static h-full`}>
+                            
+                            <div class="p-4 space-y-1">
+                                <button 
+                                    onClick={() => setSelectedListId('my-day')}
+                                    class={`w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-sm font-medium transition-all ${
+                                        selectedListId === 'my-day' ? currentTheme.sidebarActive : 'hover:bg-slate-100 dark:hover:bg-zinc-800/50'
+                                    }`}
+                                >
+                                    <div class="flex items-center space-x-3">
+                                        <i class={`fa-solid fa-sun text-lg ${selectedListId === 'my-day' ? currentTheme.text : 'text-amber-500'}`}></i>
+                                        <span>My Day</span>
+                                    </div>
+                                    <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-200/50 dark:bg-zinc-800/50">
+                                        {listCounts['my-day']}
+                                    </span>
+                                </button>
+
+                                <button 
+                                    onClick={() => setSelectedListId('important')}
+                                    class={`w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-sm font-medium transition-all ${
+                                        selectedListId === 'important' ? currentTheme.sidebarActive : 'hover:bg-slate-100 dark:hover:bg-zinc-800/50'
+                                    }`}
+                                >
+                                    <div class="flex items-center space-x-3">
+                                        <i class={`fa-solid fa-star text-lg ${selectedListId === 'important' ? currentTheme.text : 'text-rose-500'}`}></i>
+                                        <span>Important</span>
+                                    </div>
+                                    <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-200/50 dark:bg-zinc-800/50">
+                                        {listCounts['important']}
+                                    </span>
+                                </button>
+
+                                <button 
+                                    onClick={() => setSelectedListId('planned')}
+                                    class={`w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-sm font-medium transition-all ${
+                                        selectedListId === 'planned' ? currentTheme.sidebarActive : 'hover:bg-slate-100 dark:hover:bg-zinc-800/50'
+                                    }`}
+                                >
+                                    <div class="flex items-center space-x-3">
+                                        <i class={`fa-solid fa-calendar-days text-lg ${selectedListId === 'planned' ? currentTheme.text : 'text-indigo-500'}`}></i>
+                                        <span>Planned</span>
+                                    </div>
+                                    <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-200/50 dark:bg-zinc-800/50">
+                                        {listCounts['planned']}
+                                    </span>
+                                </button>
+
+                                <button 
+                                    onClick={() => setSelectedListId('all')}
+                                    class={`w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-sm font-medium transition-all ${
+                                        selectedListId === 'all' ? currentTheme.sidebarActive : 'hover:bg-slate-100 dark:hover:bg-zinc-800/50'
+                                    }`}
+                                >
+                                    <div class="flex items-center space-x-3">
+                                        <i class={`fa-solid fa-list-check text-lg ${selectedListId === 'all' ? currentTheme.text : 'text-emerald-500'}`}></i>
+                                        <span>All Tasks</span>
+                                    </div>
+                                    <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-200/50 dark:bg-zinc-800/50">
+                                        {listCounts['all']}
+                                    </span>
+                                </button>
+                            </div>
+
+                            <hr class="border-slate-200 dark:border-zinc-800 mx-4 my-2" />
+
+                            {/* CUSTOM USER DIRECTORY FOLDERS */}
+                            <div class="flex-1 px-4 py-2 overflow-y-auto space-y-1">
+                                <div class="flex items-center justify-between px-3 py-2 text-xs font-bold text-slate-500 uppercase tracking-widest">
+                                    <span>My Folders</span>
+                                    <button 
+                                        onClick={() => setShowListCreator(!showListCreator)}
+                                        class={`p-1 rounded-md hover:bg-slate-200 dark:hover:bg-zinc-800 ${currentTheme.text}`}
+                                        title="Create New Folder"
+                                    >
+                                        <i class="fa-solid fa-plus"></i>
+                                    </button>
+                                </div>
+
+                                {showListCreator && (
+                                    <form onSubmit={handleCreateList} class="p-3 bg-slate-100/60 dark:bg-zinc-900/60 rounded-2xl space-y-3 mb-2 border border-slate-200/40 dark:border-zinc-800">
+                                        <input 
+                                            type="text" 
+                                            placeholder="Folder name..." 
+                                            value={newListTitle}
+                                            onChange={(e) => setNewListTitle(e.target.value)}
+                                            class="w-full px-3 py-1.5 text-sm rounded-xl bg-white dark:bg-zinc-800 border-0 focus:ring-2 focus:ring-slate-300 outline-none"
+                                            autoFocus
+                                        />
+                                        <div class="flex items-center justify-between">
+                                            <div class="flex space-x-1.5">
+                                                {['purple', 'teal', 'blue', 'rose'].map((c) => (
+                                                    <button
+                                                        key={c}
+                                                        type="button"
+                                                        onClick={() => setNewListColor(c)}
+                                                        class={`w-4 h-4 rounded-full ${
+                                                            c === 'purple' ? 'bg-purple-500' :
+                                                            c === 'teal' ? 'bg-teal-500' :
+                                                            c === 'blue' ? 'bg-blue-500' : 'bg-rose-500'
+                                                        } ${newListColor === c ? 'ring-2 ring-offset-2 ring-slate-400 dark:ring-offset-zinc-900' : ''}`}
+                                                    />
+                                                ))}
+                                            </div>
+                                            <div class="flex space-x-2">
+                                                <button type="button" onClick={() => setShowListCreator(false)} class="px-2 py-1 text-xs font-medium text-slate-500 hover:text-slate-700">Cancel</button>
+                                                <button type="submit" class={`px-3 py-1 text-xs font-medium text-white rounded-lg ${currentTheme.primary}`}>Create</button>
+                                            </div>
+                                        </div>
+                                    </form>
+                                )}
+
+                                <div class="space-y-1">
+                                    {customLists.map((list) => {
+                                        const listAccent = themeClasses[list.color] || currentTheme;
+                                        const isActive = selectedListId === list.id;
+                                        return (
+                                            <button
+                                                key={list.id}
+                                                onClick={() => setSelectedListId(list.id)}
+                                                class={`w-full group flex items-center justify-between px-3 py-2.5 rounded-2xl text-sm font-medium transition-all ${
+                                                    isActive ? listAccent.sidebarActive : 'hover:bg-slate-100 dark:hover:bg-zinc-800/50'
+                                                }`}
+                                            >
+                                                <div class="flex items-center space-x-3 overflow-hidden">
+                                                    <i class={`fa-solid fa-folder shrink-0 ${isActive ? listAccent.text : 'text-slate-400 group-hover:text-slate-600 dark:group-hover:text-zinc-200'}`}></i>
+                                                    <span class="truncate">{list.name}</span>
+                                                </div>
+                                                <div class="flex items-center space-x-1.5">
+                                                    <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-200/50 dark:bg-zinc-800/50">
+                                                        {listCounts[list.id]}
+                                                    </span>
+                                                    {list.id !== 'work' && list.id !== 'personal' && list.id !== 'shopping' && (
+                                                        <span 
+                                                            onClick={(e) => handleDeleteList(list.id, e)}
+                                                            class="p-1 rounded opacity-0 group-hover:opacity-100 hover:bg-slate-200 dark:hover:bg-zinc-800 transition-opacity text-slate-400 hover:text-rose-500"
+                                                        >
+                                                            <i class="fa-solid fa-trash-can text-xs"></i>
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* BOTTOM SIDEBAR COMPLETION PERCENTAGE CARD */}
+                            <div class="p-4 bg-slate-100/50 dark:bg-zinc-900/30 m-4 rounded-2xl border border-slate-200/30 dark:border-zinc-800/50">
+                                <div class="flex items-center justify-between mb-2">
+                                    <span class="text-xs font-semibold text-slate-500">Day's Completion</span>
+                                    <span class="text-xs font-bold text-slate-700 dark:text-zinc-300">{stats.completionRate}%</span>
+                                </div>
+                                <div class="w-full bg-slate-200 dark:bg-zinc-800 h-2 rounded-full overflow-hidden">
+                                    <div class={`h-full transition-all duration-500 ease-out ${currentTheme.primary}`} style={{ width: `${stats.completionRate}%` }}></div>
+                                </div>
+                            </div>
+
+                            {/* DEVELOPER CREDIT SIGNATURE */}
+                            <div class="mt-auto px-6 pb-6 pt-2 text-center border-t border-slate-100 dark:border-zinc-900/40">
+                                <p class="text-[10px] tracking-widest font-bold uppercase text-slate-400 dark:text-zinc-500 flex items-center justify-center gap-1">
+                                    <span>Created by</span>
+                                    <span class="text-slate-600 dark:text-zinc-300 hover:text-purple-500 dark:hover:text-purple-400 transition-colors cursor-pointer font-extrabold">Charan</span>
+                                </p>
+                                <p class="text-[9px] tracking-widest font-semibold text-slate-400/80 dark:text-zinc-600 uppercase mt-1 flex items-center justify-center gap-1">
+                                    <i class="fa-solid fa-seedling text-[8px] opacity-60"></i>
+                                    <span>Use This Freely</span>
+                                </p>
+                            </div>
+                        </aside>
+
+                        {/* MAIN PRIMARY LIST VIEW */}
+                        <main class="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-zinc-900/40 relative overflow-y-auto">
+                            {isSidebarOpen && (
+                                <div onClick={() => setIsSidebarOpen(false)} class="absolute inset-0 bg-slate-900/20 dark:bg-zinc-950/40 backdrop-blur-xs md:hidden z-20" />
+                            )}
+
+                            {/* HEADER BANNER CAROUSEL BACKGROUND */}
+                            <div class={`p-6 md:p-8 flex items-end justify-between border-b border-slate-200/40 dark:border-zinc-800/60 relative overflow-hidden ${currentTheme.bgLight} shrink-0`}>
+                                <div class="relative z-10">
+                                    <div class="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1">
+                                        <span>Lists</span>
+                                        <span>/</span>
+                                        <span class={currentTheme.text}>{currentListTitle}</span>
+                                    </div>
+                                    <h1 class="text-2xl md:text-3.5xl font-black tracking-tight text-slate-800 dark:text-white flex items-center space-x-3">
+                                        <span>{currentListTitle}</span>
+                                        {selectedListId === 'my-day' && <span class="text-xl">☀️</span>}
+                                    </h1>
+                                    <p class="text-xs md:text-sm text-slate-500 dark:text-zinc-400 mt-1">
+                                        {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+                                    </p>
+                                </div>
+
+                                <div class="flex items-center space-x-2 relative z-10">
+                                    <span class="text-xs font-medium text-slate-500 hidden md:inline">Sort:</span>
+                                    <select
+                                        value={sortBy}
+                                        onChange={(e) => setSortBy(e.target.value)}
+                                        class="bg-white/80 dark:bg-zinc-800/80 backdrop-blur px-3 py-1.5 rounded-full text-xs font-semibold text-slate-700 dark:text-zinc-300 border-0 focus:ring-2 focus:ring-slate-300 outline-none cursor-pointer"
+                                    >
+                                        <option value="createdAt">Date Created</option>
+                                        <option value="dueDate">Due Date</option>
+                                        <option value="alphabetical">Alphabetical</option>
+                                        <option value="importance">Importance</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            {/* QUICK ADD ACTION BAR */}
+                            <div class="px-6 py-4 shrink-0">
+                                <form onSubmit={handleAddTask} class="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl shadow-sm p-2 flex flex-col md:flex-row items-stretch md:items-center justify-between space-y-2 md:space-y-0 md:space-x-4 focus-within:ring-2 focus-within:ring-slate-200 dark:focus-within:ring-zinc-800">
+                                    <div class="flex-1 flex items-center space-x-3 px-2">
+                                        <i class="fa-solid fa-plus text-slate-400"></i>
+                                        <input 
+                                            type="text" 
+                                            placeholder="Add a task with dynamic tools..." 
+                                            value={newTaskTitle}
+                                            onChange={(e) => setNewTaskTitle(e.target.value)}
+                                            class="w-full bg-transparent border-0 text-sm md:text-base outline-none focus:ring-0 p-1 placeholder:text-slate-400 text-slate-800 dark:text-zinc-100"
+                                        />
+                                    </div>
+
+                                    <div class="flex items-center justify-between md:justify-end space-x-2 border-t md:border-t-0 border-slate-100 dark:border-zinc-800/80 pt-2 md:pt-0 pl-2 pr-1 shrink-0">
+                                        <div class="flex items-center space-x-1">
+                                            <button 
+                                                type="button"
+                                                onClick={() => {
+                                                    const today = new Date().toISOString().split('T')[0];
+                                                    setNewTaskDueDate(newTaskDueDate ? '' : today);
+                                                }}
+                                                class={`p-2 rounded-xl transition-colors hover:bg-slate-100 dark:hover:bg-zinc-800 ${newTaskDueDate ? currentTheme.text : 'text-slate-400'}`}
+                                                title="Due Today"
+                                            >
+                                                <i class="fa-solid fa-calendar"></i>
+                                            </button>
+                                            <button 
+                                                type="button"
+                                                onClick={() => setNewTaskMyDay(!newTaskMyDay)}
+                                                class={`p-2 rounded-xl transition-colors hover:bg-slate-100 dark:hover:bg-zinc-800 ${newTaskMyDay ? 'text-amber-500' : 'text-slate-400'}`}
+                                                title="Focused Today"
+                                            >
+                                                <i class="fa-solid fa-sun"></i>
+                                            </button>
+                                            <button 
+                                                type="button"
+                                                onClick={() => setNewTaskImportant(!newTaskImportant)}
+                                                class={`p-2 rounded-xl transition-colors hover:bg-slate-100 dark:hover:bg-zinc-800 ${newTaskImportant ? 'text-rose-500' : 'text-slate-400'}`}
+                                                title="High Priority"
+                                            >
+                                                <i class={`fa-solid fa-star ${newTaskImportant ? 'text-rose-500' : ''}`}></i>
+                                            </button>
+                                        </div>
+
+                                        <button 
+                                            type="submit" 
+                                            disabled={!newTaskTitle.trim()}
+                                            class={`px-4 py-2 rounded-xl text-white text-xs md:text-sm font-semibold shadow-md transition-all flex items-center space-x-1.5 ${
+                                                newTaskTitle.trim() ? currentTheme.primary : 'bg-slate-200 text-slate-400 cursor-not-allowed dark:bg-zinc-800 dark:text-zinc-600 shadow-none'
+                                            }`}
+                                        >
+                                            <span>Create</span>
+                                            <i class="fa-solid fa-circle-plus"></i>
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+
+                            {/* ACTIVE AND COMPLETED COMPONENT TASKS GRID */}
+                            <div class="flex-1 px-6 pb-20 space-y-6 overflow-y-auto">
+                                {filteredTasks.length === 0 && (
+                                    <div class="flex flex-col items-center justify-center py-20 text-center">
+                                        <div class={`p-5 rounded-full ${currentTheme.bgLight} ${currentTheme.text} mb-4`}>
+                                            <i class="fa-solid fa-circle-check text-4xl animate-bounce"></i>
+                                        </div>
+                                        <h3 class="font-bold text-lg text-slate-800 dark:text-zinc-200">No tasks found here</h3>
+                                        <p class="text-sm text-slate-400 max-w-xs mt-1">Add a new task, clear your search query, or plan a goal to start.</p>
+                                    </div>
+                                )}
+
+                                {/* CURRENTLY ACTIVE TO-DO ITEMS */}
+                                {activeTasks.length > 0 && (
+                                    <div class="space-y-2">
+                                        <div class="text-xs font-bold uppercase tracking-widest text-slate-500 mb-3 px-1 flex items-center justify-between">
+                                            <span>To Do</span>
+                                            <span>({activeTasks.length})</span>
+                                        </div>
+                                        <div class="space-y-2.5">
+                                            {activeTasks.map((task) => (
+                                                <div 
+                                                    key={task.id}
+                                                    onClick={() => setSelectedTaskId(task.id)}
+                                                    class={`group flex items-center justify-between bg-white dark:bg-zinc-900 border ${
+                                                        selectedTaskId === task.id ? 'border-slate-400 dark:border-zinc-600 ring-2 ring-slate-100 dark:ring-zinc-800' : 'border-slate-200/80 dark:border-zinc-800/80'
+                                                    } rounded-2xl p-4 shadow-sm hover:shadow-md transition-all cursor-pointer transform hover:-translate-y-0.5`}
+                                                >
+                                                    <div class="flex items-center space-x-3.5 flex-1 min-w-0">
+                                                        <button 
+                                                            type="button"
+                                                            onClick={(e) => { e.stopPropagation(); handleToggleTask(task.id); }}
+                                                            class="p-1 rounded-full text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 transition-colors shrink-0 outline-none"
+                                                        >
+                                                            <i class="fa-regular fa-circle text-xl"></i>
+                                                        </button>
+                                                        <div class="flex-1 min-w-0">
+                                                            <p class="text-sm md:text-base font-semibold text-slate-800 dark:text-zinc-100 truncate group-hover:text-slate-900 dark:group-hover:text-white transition-colors">
+                                                                {task.title}
+                                                            </p>
+                                                            <div class="flex flex-wrap gap-2 mt-1.5 items-center text-xs text-slate-400">
+                                                                {task.listId && task.listId !== 'personal' && (
+                                                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-zinc-800 text-slate-500 uppercase tracking-wider">
+                                                                        {customLists.find(l => l.id === task.listId)?.name || 'List'}
+                                                                    </span>
+                                                                )}
+                                                                {task.dueDate && (
+                                                                    <span class={`flex items-center space-x-1 ${new Date(task.dueDate) < new Date(new Date().toISOString().split('T')[0]) ? 'text-rose-500 font-semibold' : 'text-slate-500'}`}>
+                                                                        <i class="fa-solid fa-calendar-days"></i>
+                                                                        <span>{task.dueDate}</span>
+                                                                    </span>
+                                                                )}
+                                                                {task.steps && task.steps.length > 0 && (
+                                                                    <span class="flex items-center space-x-1">
+                                                                        <i class="fa-solid fa-list-ul"></i>
+                                                                        <span>{task.steps.filter(s => s.completed).length}/{task.steps.length} Steps</span>
+                                                                    </span>
+                                                                )}
+                                                                {task.notes && (
+                                                                    <i class="fa-solid fa-file-lines" title="Has notes"></i>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    <div class="flex items-center space-x-1.5 shrink-0 ml-4">
+                                                        <button onClick={(e) => handleToggleImportant(task.id, e)} class="p-1.5 rounded-lg text-slate-300 hover:text-rose-500 dark:hover:text-rose-400 transition-all transform hover:scale-110">
+                                                            <i class={`fa-solid fa-star text-lg ${task.important ? 'text-rose-500 fill-current' : ''}`}></i>
+                                                        </button>
+                                                        <button onClick={(e) => { e.stopPropagation(); handleDeleteTask(task.id); }} class="p-1.5 rounded-lg text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                            <i class="fa-solid fa-trash-can"></i>
+                                                        </button>
+                                                        <i class="fa-solid fa-chevron-right text-slate-300"></i>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {}
+                                {/* COMPLETED TO-DO ITEMS */}
+                                {completedTasks.length > 0 && (
+                                    <div class="space-y-2">
+                                        <div class="text-xs font-bold uppercase tracking-widest text-slate-500 mb-3 px-1 flex items-center justify-between">
+                                            <span>Completed</span>
+                                            <span>({completedTasks.length})</span>
+                                        </div>
+                                        <div class="space-y-2 opacity-75">
+                                            {completedTasks.map((task) => (
+                                                <div 
+                                                    key={task.id}
+                                                    onClick={() => setSelectedTaskId(task.id)}
+                                                    class={`group flex items-center justify-between bg-white/60 dark:bg-zinc-900/60 border ${
+                                                        selectedTaskId === task.id ? 'border-slate-400 dark:border-zinc-600' : 'border-slate-200/50 dark:border-zinc-800/50'
+                                                    } rounded-2xl p-4 cursor-pointer transform transition-all hover:bg-white dark:hover:bg-zinc-900`}
+                                                >
+                                                    <div class="flex items-center space-x-3.5 flex-1 min-w-0">
+                                                        <button 
+                                                            type="button"
+                                                            onClick={(e) => { e.stopPropagation(); handleToggleTask(task.id); }}
+                                                            class="p-1 rounded-full text-emerald-500 dark:text-emerald-400 transition-colors shrink-0 outline-none"
+                                                        >
+                                                            <i class="fa-solid fa-circle-check text-xl"></i>
+                                                        </button>
+                                                        <div class="flex-1 min-w-0">
+                                                            <p class="text-sm md:text-base font-medium text-slate-500 line-through truncate">
+                                                                {task.title}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                    <div class="flex items-center space-x-1.5 shrink-0 ml-4">
+                                                        <button onClick={(e) => { e.stopPropagation(); handleDeleteTask(task.id); }} class="p-1.5 rounded-lg text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                            <i class="fa-solid fa-trash-can"></i>
+                                                        </button>
+                                                        <i class="fa-solid fa-chevron-right text-slate-300"></i>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </main>
+
+                        {/* RIGHT SLIDE-OUT METADATA DRAWER (TASK DETAILS) */}
+                        <aside class={`${
+                            selectedTask ? 'w-full md:w-96 translate-x-0' : 'w-0 translate-x-full'
+                        } shrink-0 border-l border-slate-200/60 dark:border-zinc-800 bg-white dark:bg-zinc-950 transition-all duration-300 ease-in-out overflow-y-auto flex flex-col z-40 fixed md:static right-0 top-0 h-full shadow-2xl md:shadow-none`}>
+                            {selectedTask && (
+                                <div class="flex flex-col h-full overflow-hidden">
+                                    <div class="p-4 border-b border-slate-200/60 dark:border-zinc-800 flex items-center justify-between shrink-0">
+                                        <span class="text-xs font-bold uppercase tracking-widest text-slate-500">Task Details</span>
+                                        <button onClick={() => setSelectedTaskId(null)} class="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 hover:text-slate-700 transition-colors">
+                                            <i class="fa-solid fa-xmark text-lg"></i>
+                                        </button>
+                                    </div>
+
+                                    {/* SCROLLABLE INTERACTIVE DETAILED PROPERTIES */}
+                                    <div class="flex-1 p-5 overflow-y-auto space-y-6">
+                                        <div class="space-y-1">
+                                            <div class="flex items-center justify-between">
+                                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Task Title</span>
+                                            </div>
+                                            <input 
+                                                type="text" 
+                                                value={selectedTask.title}
+                                                onChange={(e) => updateTaskField(selectedTask.id, 'title', e.target.value)}
+                                                class="w-full bg-slate-50 dark:bg-zinc-900 border border-slate-200/50 dark:border-zinc-800/80 px-4 py-3 rounded-2xl text-sm font-semibold outline-none focus:ring-2 focus:ring-slate-300 text-slate-800 dark:text-zinc-100"
+                                            />
+                                        </div>
+
+                                        <button 
+                                            onClick={() => handleToggleMyDay(selectedTask.id)}
+                                            class={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl text-sm font-medium border border-slate-200/40 transition-all ${
+                                                selectedTask.myDay 
+                                                    ? 'bg-amber-50 border-amber-200/40 text-amber-900 dark:bg-amber-950/20 dark:text-amber-200' 
+                                                    : 'bg-slate-50 dark:bg-zinc-900 text-slate-700 dark:text-zinc-300'
+                                            }`}
+                                        >
+                                            <div class="flex items-center space-x-3">
+                                                <i class={`fa-solid fa-sun text-lg ${selectedTask.myDay ? 'text-amber-500' : 'text-slate-400'}`}></i>
+                                                <span>{selectedTask.myDay ? 'In My Day' : 'Add to My Day'}</span>
+                                            </div>
+                                            {selectedTask.myDay && <i class="fa-solid fa-check text-amber-500"></i>}
+                                        </button>
+
+                                        {/* STEPS LIST WITHIN DETAILS DRAWER */}
+                                        <div class="space-y-2.5">
+                                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Subtasks</span>
+                                            <div class="space-y-1.5">
+                                                {selectedTask.steps && selectedTask.steps.map((step) => (
+                                                    <div key={step.id} class="flex items-center justify-between bg-slate-100/50 dark:bg-zinc-900/50 rounded-xl px-3 py-2">
+                                                        <div class="flex items-center space-x-2.5 min-w-0">
+                                                            <button type="button" onClick={() => handleToggleStep(step.id)} class="text-slate-400 hover:text-emerald-500 transition-colors">
+                                                                {step.completed ? <i class="fa-solid fa-circle-check text-emerald-500"></i> : <i class="fa-regular fa-circle"></i>}
+                                                            </button>
+                                                            <span class={`text-xs truncate ${step.completed ? 'line-through text-slate-400' : 'text-slate-700 dark:text-zinc-200'}`}>
+                                                                {step.title}
+                                                            </span>
+                                                        </div>
+                                                        <button onClick={() => handleDeleteStep(step.id)} class="p-1 rounded text-slate-400 hover:text-rose-500">
+                                                            <i class="fa-solid fa-trash-can text-xs"></i>
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+
+                                            <form onSubmit={handleAddStep} class="flex items-center space-x-2">
+                                                <input 
+                                                    type="text" 
+                                                    placeholder="Add subtask step..." 
+                                                    value={newStepTitle}
+                                                    onChange={(e) => setNewStepTitle(e.target.value)}
+                                                    class="flex-1 bg-slate-50 dark:bg-zinc-900 border border-slate-200/50 dark:border-zinc-800/80 px-3.5 py-2 text-xs rounded-xl outline-none focus:ring-2 focus:ring-slate-300 text-slate-800 dark:text-zinc-100"
+                                                />
+                                                <button type="submit" disabled={!newStepTitle.trim()} class={`p-2 rounded-xl text-white ${newStepTitle.trim() ? currentTheme.primary : 'bg-slate-200 text-slate-400 dark:bg-zinc-800'}`}>
+                                                    <i class="fa-solid fa-plus"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+
+                                        <hr class="border-slate-200 dark:border-zinc-800/80" />
+
+                                        {/* REMINDER TIME & DATES FORM CONTROLS */}
+                                        <div class="space-y-4">
+                                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Scheduling Options</span>
+                                            <div class="space-y-1">
+                                                <label class="text-xs font-semibold text-slate-500 block">Due Date</label>
+                                                <div class="relative">
+                                                    <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-slate-400">
+                                                        <i class="fa-solid fa-calendar"></i>
+                                                    </span>
+                                                    <input 
+                                                        type="date" 
+                                                        value={selectedTask.dueDate || ''}
+                                                        onChange={(e) => updateTaskField(selectedTask.id, 'dueDate', e.target.value)}
+                                                        class="pl-10 pr-4 py-2 w-full bg-slate-50 dark:bg-zinc-900 border border-slate-200/50 dark:border-zinc-800/80 rounded-2xl text-sm font-semibold outline-none focus:ring-2 focus:ring-slate-300 text-slate-800 dark:text-zinc-100"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div class="space-y-1">
+                                                <label class="text-xs font-semibold text-slate-500 block">Alarm Time</label>
+                                                <div class="relative">
+                                                    <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-slate-400">
+                                                        <i class="fa-solid fa-clock"></i>
+                                                    </span>
+                                                    <input 
+                                                        type="time" 
+                                                        value={selectedTask.reminderTime || ''}
+                                                        onChange={(e) => updateTaskField(selectedTask.id, 'reminderTime', e.target.value)}
+                                                        class="pl-10 pr-4 py-2 w-full bg-slate-50 dark:bg-zinc-900 border border-slate-200/50 dark:border-zinc-800/80 rounded-2xl text-sm font-semibold outline-none focus:ring-2 focus:ring-slate-300 text-slate-800 dark:text-zinc-100"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div class="space-y-1">
+                                                <label class="text-xs font-semibold text-slate-500 block">Move to Folder</label>
+                                                <div class="relative">
+                                                    <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-slate-400">
+                                                        <i class="fa-solid fa-folder"></i>
+                                                    </span>
+                                                    <select
+                                                        value={selectedTask.listId || 'personal'}
+                                                        onChange={(e) => updateTaskField(selectedTask.id, 'listId', e.target.value)}
+                                                        class="pl-10 pr-4 py-2 w-full bg-slate-50 dark:bg-zinc-900 border border-slate-200/50 dark:border-zinc-800/80 rounded-2xl text-sm font-semibold outline-none focus:ring-2 focus:ring-slate-300 text-slate-800 dark:text-zinc-100 cursor-pointer"
+                                                    >
+                                                        <option value="personal">Personal Folder</option>
+                                                        {customLists.map(l => (
+                                                            <option key={l.id} value={l.id}>{l.name}</option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <hr class="border-slate-200 dark:border-zinc-800/80" />
+
+                                        {/* NOTES COMPONENT */}
+                                        <div class="space-y-2">
+                                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Notes</span>
+                                            <textarea 
+                                                rows="4" 
+                                                placeholder="Add customized remarks, details, reference URLs..."
+                                                value={selectedTask.notes || ''}
+                                                onChange={(e) => updateTaskField(selectedTask.id, 'notes', e.target.value)}
+                                                class="w-full bg-slate-50 dark:bg-zinc-900 border border-slate-200/50 dark:border-zinc-800/80 p-4 rounded-2xl text-xs font-medium leading-relaxed outline-none focus:ring-2 focus:ring-slate-300 text-slate-800 dark:text-zinc-100 placeholder:text-slate-400"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* METADATA ACTION BAR */}
+                                    <div class="p-4 bg-slate-50 dark:bg-zinc-900/60 border-t border-slate-200/60 dark:border-zinc-800 flex items-center justify-between shrink-0">
+                                        <button onClick={() => handleDeleteTask(selectedTask.id)} class="px-4 py-2 rounded-xl text-xs font-bold text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/20 flex items-center space-x-1.5">
+                                            <i class="fa-solid fa-trash-can"></i>
+                                            <span>Delete Task</span>
+                                        </button>
+                                        <button onClick={() => setSelectedTaskId(null)} class={`px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm transition-all ${currentTheme.primary}`}>
+                                            Save Changes
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </aside>
+                    </div>
+
+                    {}
+                    {/* PRODUCTIVITY GRAPH AND ANALYTICS DIALOG MODAL */}
+                    {showStats && (
+                        <div class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+                            <div class="bg-white dark:bg-zinc-900 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl border border-slate-200/80 dark:border-zinc-800 flex flex-col max-h-[90vh]">
+                                <div class={`p-6 text-white flex items-center justify-between ${currentTheme.primary} shrink-0`}>
+                                    <div class="flex items-center space-x-3">
+                                        <i class="fa-solid fa-arrow-trend-up text-xl animate-pulse"></i>
+                                        <div>
+                                            <h2 class="text-xl font-black tracking-tight">TaskCraft Analytics</h2>
+                                            <p class="text-xs text-white/80">Real-time stats based on current lists</p>
+                                        </div>
+                                    </div>
+                                    <button onClick={() => setShowStats(false)} class="p-2 rounded-full hover:bg-white/10 text-white">
+                                        <i class="fa-solid fa-xmark text-lg"></i>
+                                    </button>
+                                </div>
+
+                                <div class="p-6 overflow-y-auto space-y-6">
+                                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                        <div class="bg-slate-100/50 dark:bg-zinc-800/50 p-4 rounded-2xl text-center">
+                                            <span class="text-xs font-bold text-slate-400 block uppercase tracking-wider mb-1">Created</span>
+                                            <span class="text-3xl font-black text-slate-800 dark:text-white">{stats.total}</span>
+                                        </div>
+                                        <div class="bg-slate-100/50 dark:bg-zinc-800/50 p-4 rounded-2xl text-center">
+                                            <span class="text-xs font-bold text-slate-400 block uppercase tracking-wider mb-1">Completed</span>
+                                            <span class="text-3xl font-black text-emerald-500">{stats.completed}</span>
+                                        </div>
+                                        <div class="bg-slate-100/50 dark:bg-zinc-800/50 p-4 rounded-2xl text-center">
+                                            <span class="text-xs font-bold text-slate-400 block uppercase tracking-wider mb-1">Active</span>
+                                            <span class="text-3xl font-black text-indigo-500">{stats.active}</span>
+                                        </div>
+                                        <div class="bg-slate-100/50 dark:bg-zinc-800/50 p-4 rounded-2xl text-center">
+                                            <span class="text-xs font-bold text-slate-400 block uppercase tracking-wider mb-1">Streak Day</span>
+                                            <span class="text-3xl font-black text-amber-500 flex items-center justify-center">
+                                                <span>{stats.streak}</span>
+                                                <i class="fa-solid fa-award text-xl text-amber-500 ml-1.5 animate-bounce"></i>
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {/* CIRCULAR PROGRESS GAUGE */}
+                                    <div class="flex flex-col md:flex-row items-center justify-between gap-6 p-5 bg-slate-50 dark:bg-zinc-950/20 rounded-2xl border border-slate-200/30">
+                                        <div class="relative w-36 h-36 shrink-0">
+                                            <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                                                <circle cx="50" cy="50" r="40" class="stroke-slate-200 dark:stroke-zinc-800 fill-none" stroke-width="8" />
+                                                <circle 
+                                                    cx="50" 
+                                                    cy="50" 
+                                                    r="40" 
+                                                    class={`fill-none stroke-current ${currentTheme.text}`} 
+                                                    stroke-width="8" 
+                                                    stroke-dasharray="251.2" 
+                                                    stroke-dashoffset={251.2 - (251.2 * stats.completionRate) / 100} 
+                                                    stroke-linecap="round" 
+                                                />
+                                            </svg>
+                                            <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                                <span class="text-2xl font-black text-slate-800 dark:text-white">{stats.completionRate}%</span>
+                                                <span class="text-[10px] text-slate-400 uppercase tracking-widest font-bold">Finished</span>
+                                            </div>
+                                        </div>
+
+                                        <div class="space-y-3 flex-1">
+                                            <h4 class="font-bold text-base text-slate-800 dark:text-zinc-200">Consistency Insights</h4>
+                                            <p class="text-xs text-slate-400 leading-relaxed">
+                                                You've completed <span class="font-bold text-slate-700 dark:text-white">{stats.completed} out of {stats.total} total items</span> created. Keep completing your milestones to complete current list workflows and maintain your active streak.
+                                            </p>
+                                            <div class={`p-3 rounded-xl text-xs font-bold ${currentTheme.bgLight} ${currentTheme.text} flex items-center space-x-2`}>
+                                                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                                                <span>
+                                                    {stats.completionRate >= 80 ? 'Incredible speed! You are mastering tasks.' : 
+                                                    stats.completionRate >= 50 ? 'Steady pacing! Halfway through completion.' : 
+                                                    'Keep trying! Consistent small steps build high momentum.'}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="p-4 bg-slate-100 dark:bg-zinc-900 border-t border-slate-200/60 dark:border-zinc-800 flex justify-end shrink-0">
+                                    <button onClick={() => setShowStats(false)} class={`px-5 py-2.5 rounded-xl text-white text-xs font-bold tracking-wider uppercase ${currentTheme.primary}`}>
+                                        Done
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const rootElement = document.getElementById('root');
+        const root = ReactDOM.createRoot(rootElement);
+        root.render(<App />);
+    </script>
+</body>
+</html>
